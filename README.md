@@ -1,1 +1,49 @@
-# mondora-mix-ai
+# Mondo Mix AI
+
+Upload songs, get one beat-matched, key-aware DJ mix. Everything runs in the browser: no server, no API keys, no uploads.
+
+## Run
+
+```bash
+npm install
+npm run dev          # development, http://localhost:3000
+npm run build        # static site in ./out
+npm start            # serve ./out locally
+```
+
+Deploy `out/` to any static host. On Vercel, import the folder as a Next.js project; no environment variables are needed.
+
+## Check
+
+```bash
+npm run typecheck
+npm test             # DSP and planner unit tests
+npm run build && npm run test:e2e   # full pipeline in headless Chromium
+```
+
+The end-to-end run generates its own synthetic songs. It needs a Playwright Chromium (`npx playwright install chromium`).
+
+## How it works
+
+| Stage | Where |
+| --- | --- |
+| Decode, resample to 22.05 kHz | `src/lib/audio` |
+| Onsets, tempo, beat grid, key, energy (Web Worker) | `src/lib/dsp`, `src/workers` |
+| Section choice, ordering, mix plan | `src/lib/planner` |
+| Time-stretch, crossfades, bass swap, limiter | `src/lib/render` |
+| WAV / MP3 export | `src/lib/export` |
+
+## Design decisions
+
+- **Key detection uses its own 8192-point FFT.** The 1024-point onset STFT has 21 Hz bins, too coarse to separate semitones.
+- **Tracks are re-decoded at render time** instead of being kept in memory (a decoded 5-minute song is about 100 MB).
+- **One offline render** with an indeterminate progress bar and stage labels.
+- **The compressor's automatic make-up gain and look-ahead delay are measured and removed**, so the output matches the plan's length.
+- **Bass swap:** the incoming track is high-passed for the first half; the outgoing track is low-passed for the second half. This leaves the outgoing bass under the incoming one while it fades. For a strict one-bassline swap, change the outgoing filter in `bassFilter` (`src/lib/render/render.ts`) to a high-pass.
+
+## Limits
+
+- Tempo is assumed to be constant within a track. Live recordings that drift will align less well.
+- Loudness is normalised to -14 dBFS RMS before the limiter; very percussive material ends up a little quieter.
+- Codec support is the browser's. Safari may not decode OGG or FLAC; such files are rejected with a message.
+- MP3 export uses `@breezystack/lamejs` (LGPL).
