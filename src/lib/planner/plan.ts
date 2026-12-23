@@ -60,6 +60,7 @@ function singlePlan(track: PlannerTrack): MixPlan {
       },
     ],
     transitions: [],
+    sounds: [],
     excluded: [],
     warnings: ['Only one track: it will be trimmed and loudness-normalised, not mixed.'],
   };
@@ -188,6 +189,7 @@ export function buildPlan({ tracks, settings, manualOrder, overrides }: PlanInpu
     fadeOutSec: last ? Math.min(8, last.beats / 4) * beatSec : 0,
     tracks: planTracks,
     transitions,
+    sounds: [],
     excluded,
     warnings,
   };

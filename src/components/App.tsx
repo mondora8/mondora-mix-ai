@@ -5,6 +5,7 @@ import { Toaster } from 'sonner';
 import { Dropzone } from '@/components/Dropzone';
 import { RenderPanel } from '@/components/RenderPanel';
 import { SettingsPanel } from '@/components/SettingsPanel';
+import { SoundLibrary } from '@/components/SoundLibrary';
 import { Timeline } from '@/components/Timeline';
 import { TrackList } from '@/components/TrackList';
 import { audioSupport } from '@/lib/audio/context';
@@ -36,6 +37,7 @@ export function App() {
         <Dropzone compact={hasTracks} />
       )}
       {hasTracks && <TrackList />}
+      {!unsupported && <SoundLibrary />}
       {hasTracks && <SettingsPanel />}
       {hasPlan && <Timeline />}
       {hasPlan && <RenderPanel />}

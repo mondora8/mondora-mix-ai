@@ -5,6 +5,7 @@ import { SortableContext, arrayMove, horizontalListSortingStrategy, sortableKeyb
 import { CSS } from '@dnd-kit/utilities';
 import { AlertTriangle, Braces, GripVertical, Wand2 } from 'lucide-react';
 import { useState } from 'react';
+import { SoundEvents, SoundLane } from '@/components/SoundEvents';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -168,6 +169,7 @@ export function Timeline() {
                 </div>
               </SortableContext>
             </DndContext>
+            <SoundLane px={px} />
           </div>
         </div>
 
@@ -203,6 +205,7 @@ export function Timeline() {
             })}
           </ul>
         )}
+        <SoundEvents />
       </CardContent>
       <PlanEditor open={editing} onClose={() => setEditing(false)} />
     </Card>

@@ -1,10 +1,11 @@
 import { SAMPLE_RATE, channelsOf, createOffline, startRendering } from '../audio/context';
-import type { MixPlan, PlanTrack, PlanTransition } from '../types';
+import type { MixPlan, PlanTrack, PlanTransition, SoundEvent } from '../types';
 import { CEILING, SHAPER_RANGE, equalPowerCurve, normalizationGain, softClipCurve, truePeak } from './curves';
 
 export interface RenderDeps {
   decode: (trackId: string) => Promise<AudioBuffer>;
   stretch: (channels: Float32Array[], ratio: number, sampleRate: number) => Promise<Float32Array[]>;
+  decodeSound: (soundId: string) => Promise<AudioBuffer>;
   onStage: (label: string) => void;
 }
 
@@ -63,6 +64,66 @@ async function prepare(track: PlanTrack, index: number, count: number, deps: Ren
   const buffer = createOffline(2, 1, sr).createBuffer(2, channels[0].length, sr);
   channels.forEach((data, c) => buffer.getChannelData(c).set(data));
   return { track, buffer, rate, gain };
+}
+
+interface PreparedSound {
+  event: SoundEvent;
+  buffer: AudioBuffer;
+  rate: number;
+  offset: number;
+  loopSec: number | null;
+}
+
+async function prepareSounds(events: SoundEvent[], deps: RenderDeps, warnings: string[]): Promise<PreparedSound[]> {
+  const decoded = new Map<string, Promise<AudioBuffer>>();
+  const out: PreparedSound[] = [];
+  for (const event of events.filter((e) => !e.muted)) {
+    deps.onStage('Preparing sounds');
+    try {
+      if (!decoded.has(event.soundId)) decoded.set(event.soundId, deps.decodeSound(event.soundId));
+      let buffer = await decoded.get(event.soundId)!;
+      let { rate, offsetSec: offset, loopSec } = event;
+      if (event.stretch === 'wsola' && loopSec !== null) {
+        const cycle = sliceStereo(buffer, 0, Math.round(loopSec * buffer.sampleRate));
+        const stretched = await deps.stretch(cycle, rate, buffer.sampleRate);
+        const copy = createOffline(2, 1, buffer.sampleRate).createBuffer(2, stretched[0].length, buffer.sampleRate);
+        stretched.forEach((data, c) => copy.getChannelData(c).set(data));
+        buffer = copy;
+        loopSec = loopSec / rate;
+        offset = offset / rate;
+        rate = 1;
+      }
+      out.push({ event, buffer, rate, offset, loopSec });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      warnings.push(`Sound “${event.name}” was skipped: ${reason}`);
+    }
+  }
+  return out;
+}
+
+function scheduleSound(ctx: OfflineAudioContext, out: AudioNode, s: PreparedSound) {
+  const { startSec: start, durationSec, gain, fadeInSec, fadeOutSec } = s.event;
+  const end = start + durationSec;
+  const source = ctx.createBufferSource();
+  source.buffer = s.buffer;
+  source.playbackRate.value = s.rate;
+  let offset = s.offset;
+  if (s.loopSec !== null) {
+    source.loop = true;
+    source.loopEnd = Math.min(s.loopSec, s.buffer.duration);
+    offset %= source.loopEnd;
+  }
+  const level = ctx.createGain();
+  const fadedIn = start + Math.min(fadeInSec, durationSec / 2);
+  level.gain.value = 0;
+  level.gain.setValueAtTime(0, start);
+  level.gain.linearRampToValueAtTime(gain, fadedIn);
+  level.gain.setValueAtTime(gain, Math.max(fadedIn, end - fadeOutSec));
+  level.gain.linearRampToValueAtTime(0, end);
+  source.connect(level).connect(out);
+  source.start(start, offset);
+  source.stop(end);
 }
 
 interface Chain {
@@ -175,6 +236,7 @@ export async function renderMix(plan: MixPlan, deps: RenderDeps): Promise<Render
     prepared.push(await prepare(plan.tracks[i], i, plan.tracks.length, deps, warnings));
   }
 
+  const sounds = await prepareSounds(plan.sounds, deps, warnings);
   deps.onStage('Rendering mix');
   const compress = plan.mode === 'mix';
   const { makeup, latency } = await calibrate(compress);
@@ -223,6 +285,8 @@ export async function renderMix(plan: MixPlan, deps: RenderDeps): Promise<Render
     source.start(start);
     source.stop(end);
   });
+
+  for (const sound of sounds) scheduleSound(ctx, master.input, sound);
 
   const rendered = await startRendering(ctx);
   deps.onStage('Finalising');

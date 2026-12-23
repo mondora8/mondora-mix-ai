@@ -46,6 +46,67 @@ export interface MixSettings {
   format: OutputFormat;
   /** Minutes; null = no cap. */
   maxMinutes: number | null;
+  /** How many of the user's sounds are layered over the mix. */
+  soundAmount: SoundAmount;
+}
+
+export type SoundAmount = 'off' | 'subtle' | 'medium' | 'busy';
+export type SoundType = 'riser' | 'impact' | 'sweep' | 'loop' | 'pad' | 'shot';
+
+export interface SoundAnalysis {
+  durationSec: number;
+  /** Audible part of the file. */
+  startSec: number;
+  endSec: number;
+  /** Loudest moment. */
+  peakSec: number;
+  rms: number;
+  peak: number;
+  /** Detected type, from the file name first and the audio second. */
+  type: SoundType;
+  /** Set for sounds with a clear pitch; they are only used over compatible keys. */
+  camelot: string | null;
+  /** Tempo and length in beats, if the file is a whole number of bars. */
+  loop: { bpm: number; beats: number } | null;
+}
+
+export interface PlannerSound {
+  id: string;
+  name: string;
+  type: SoundType;
+  volumeDb: number;
+  analysis: SoundAnalysis;
+}
+
+export interface SoundOverride {
+  /** Shift from the automatic position, in bars. */
+  offsetBars?: number;
+  gainDb?: number;
+  muted?: boolean;
+  soundId?: string;
+}
+
+export interface SoundEvent {
+  /** Stable across re-planning, so manual edits stick. */
+  id: string;
+  soundId: string;
+  name: string;
+  type: SoundType;
+  startSec: number;
+  durationSec: number;
+  /** Where to start reading in the sound file. */
+  offsetSec: number;
+  /** Playback speed. */
+  rate: number;
+  stretch: 'none' | 'resample' | 'wsola';
+  /** Length of the repeating region in the file, or null for one-shots. */
+  loopSec: number | null;
+  gain: number;
+  gainDb: number;
+  fadeInSec: number;
+  fadeOutSec: number;
+  muted: boolean;
+  reason: string;
 }
 
 export interface TransitionOverride {
@@ -102,6 +163,7 @@ export interface MixPlan {
   fadeOutSec: number;
   tracks: PlanTrack[];
   transitions: PlanTransition[];
+  sounds: SoundEvent[];
   excluded: string[];
   warnings: string[];
 }

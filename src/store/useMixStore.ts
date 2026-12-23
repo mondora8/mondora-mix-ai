@@ -7,13 +7,36 @@ import type { AnalysisStage } from '@/lib/dsp/analyze';
 import { areNearDuplicates } from '@/lib/dsp/key';
 import { buildPlan, transitionKey } from '@/lib/planner/plan';
 import { renderMix } from '@/lib/render/render';
-import type { MixPlan, MixSettings, TrackAnalysis, TransitionOverride } from '@/lib/types';
+import { placeSounds } from '@/lib/sounds/place';
+import { deleteSound, loadSounds, saveSound } from '@/lib/sounds/storage';
+import type {
+  MixPlan,
+  MixSettings,
+  SoundAnalysis,
+  SoundOverride,
+  SoundType,
+  TrackAnalysis,
+  TransitionOverride,
+} from '@/lib/types';
 import { AnalysisPool, DspClient } from '@/workers/clients';
 
 export const MAX_TRACKS = 20;
 export const MAX_BYTES = 200 * 1024 * 1024;
 export const MIN_SECONDS = 30;
 export const ACCEPTED = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'];
+
+export const MAX_SOUNDS = 40;
+export const MAX_SOUND_BYTES = 50 * 1024 * 1024;
+export const MAX_SOUND_SECONDS = 120;
+
+export interface Sound {
+  id: string;
+  name: string;
+  file: Blob;
+  analysis: SoundAnalysis | null;
+  typeOverride: SoundType | null;
+  volumeDb: number;
+}
 
 export interface Track {
   id: string;
@@ -46,6 +69,12 @@ interface State {
   manualOrder: string[] | null;
   overrides: Record<string, TransitionOverride>;
   plan: MixPlan | null;
+  sounds: Sound[];
+  soundOverrides: Record<string, SoundOverride>;
+  addSounds: (files: File[]) => void;
+  removeSound: (id: string) => void;
+  updateSound: (id: string, patch: { typeOverride?: SoundType; volumeDb?: number }) => void;
+  setSoundEvent: (eventId: string, patch: SoundOverride) => void;
   renderStage: string | null;
   renderError: string | null;
   result: Rendered | null;
@@ -75,13 +104,72 @@ const extension = (name: string) => name.split('.').pop()?.toLowerCase() ?? '';
 
 /** Everything that affects the audio, so a stale render can be flagged. */
 export const planSignature = (plan: MixPlan | null): string =>
-  plan ? JSON.stringify([plan.mode, plan.tracks, plan.transitions, plan.fadeOutSec]) : '';
+  plan ? JSON.stringify([plan.mode, plan.tracks, plan.transitions, plan.fadeOutSec, plan.sounds.filter((s) => !s.muted)]) : '';
 
 export const useMixStore = create<State>((set, get) => {
   const replan = () => {
     const { tracks, settings, manualOrder, overrides } = get();
     const ready = tracks.flatMap((t) => (t.analysis ? [{ id: t.id, name: t.name, analysis: t.analysis }] : []));
-    set({ plan: buildPlan({ tracks: ready, settings, manualOrder, overrides }) });
+    const plan = buildPlan({ tracks: ready, settings, manualOrder, overrides });
+    if (plan) {
+      const { sounds, soundOverrides } = get();
+      const usable = sounds.flatMap((s) =>
+        s.analysis
+          ? [{ id: s.id, name: s.name, type: s.typeOverride ?? s.analysis.type, volumeDb: s.volumeDb, analysis: s.analysis }]
+          : [],
+      );
+      plan.sounds = placeSounds(plan, usable, settings.soundAmount, soundOverrides);
+    }
+    set({ plan });
+  };
+
+  const persist = (id: string) => {
+    const s = get().sounds.find((x) => x.id === id);
+    if (!s?.analysis) return;
+    const { name, file, analysis, typeOverride, volumeDb } = s;
+    void saveSound({ id, name, blob: file, analysis, typeOverride, volumeDb }).catch(() =>
+      toast.warning(`“${name}” could not be saved in this browser`, { description: 'It works until you close the page.' }),
+    );
+  };
+
+  let restored = false;
+  const restore = async () => {
+    if (restored) return;
+    restored = true;
+    try {
+      const stored = await loadSounds();
+      set((s) => ({
+        sounds: [
+          ...stored.map(({ blob, ...rest }) => ({ ...rest, file: blob })),
+          ...s.sounds.filter((x) => !stored.some((y) => y.id === x.id)),
+        ],
+      }));
+      replan();
+    } catch {
+      // Private browsing can block local storage; sounds then last for this visit only.
+    }
+  };
+
+  const processSound = async (id: string) => {
+    const sound = get().sounds.find((s) => s.id === id);
+    if (!sound) return;
+    const reject = (title: string, description: string) => {
+      set((s) => ({ sounds: s.sounds.filter((x) => x.id !== id) }));
+      toast.error(title, { description });
+    };
+    try {
+      const buffer = await decodeFile(sound.file);
+      if (buffer.duration < 0.1 || buffer.duration > MAX_SOUND_SECONDS) {
+        return reject(`“${sound.name}” was skipped`, `Sounds must be between 0.1 and ${MAX_SOUND_SECONDS} seconds long.`);
+      }
+      const analysis = await pool!.analyzeSound(await toAnalysisSignal(buffer), ANALYSIS_RATE, sound.name);
+      if (analysis.rms < 1e-4) return reject(`“${sound.name}” is silent`, 'Nothing audible was found in it.');
+      set((s) => ({ sounds: s.sounds.map((x) => (x.id === id ? { ...x, analysis } : x)) }));
+      persist(id);
+      replan();
+    } catch {
+      reject(`Could not read “${sound.name}”`, 'The file is corrupt or the codec is not supported. Try WAV or MP3.');
+    }
   };
 
   const patch = (id: string, values: Partial<Track>) =>
@@ -154,7 +242,7 @@ export const useMixStore = create<State>((set, get) => {
 
   return {
     tracks: [],
-    settings: { masterBpm: null, crossfadeBeats: 8, sectionBars: 32, format: 'wav', maxMinutes: null },
+    settings: { masterBpm: null, crossfadeBeats: 8, sectionBars: 32, format: 'wav', maxMinutes: null, soundAmount: 'medium' },
     manualOrder: null,
     overrides: {},
     plan: null,
@@ -162,9 +250,47 @@ export const useMixStore = create<State>((set, get) => {
     renderError: null,
     result: null,
 
+    sounds: [],
+    soundOverrides: {},
+
     init: () => {
       pool ??= new AnalysisPool();
       dsp ??= new DspClient();
+      void restore();
+    },
+
+    addSounds: (files) => {
+      get().init();
+      const added: Sound[] = [];
+      for (const file of files) {
+        if (!ACCEPTED.includes(extension(file.name))) {
+          toast.error(`“${file.name}” was skipped`, { description: `Supported formats: ${ACCEPTED.join(', ')}.` });
+        } else if (file.size > MAX_SOUND_BYTES) {
+          toast.error(`“${file.name}” is too large`, { description: 'The limit is 50 MB per sound.' });
+        } else if (get().sounds.some((s) => s.name === file.name && s.file.size === file.size)) {
+          toast.info(`“${file.name}” is already in your sounds.`);
+        } else if (get().sounds.length + added.length >= MAX_SOUNDS) {
+          toast.error(`“${file.name}” was skipped`, { description: `The library holds at most ${MAX_SOUNDS} sounds.` });
+        } else {
+          added.push({ id: crypto.randomUUID(), name: file.name, file, analysis: null, typeOverride: null, volumeDb: 0 });
+        }
+      }
+      set((s) => ({ sounds: [...s.sounds, ...added] }));
+      for (const s of added) void processSound(s.id);
+    },
+    removeSound: (id) => {
+      set((s) => ({ sounds: s.sounds.filter((x) => x.id !== id) }));
+      void deleteSound(id).catch(() => toast.warning('The sound could not be removed from browser storage.'));
+      replan();
+    },
+    updateSound: (id, values) => {
+      set((s) => ({ sounds: s.sounds.map((x) => (x.id === id ? { ...x, ...values } : x)) }));
+      persist(id);
+      replan();
+    },
+    setSoundEvent: (eventId, values) => {
+      set((s) => ({ soundOverrides: { ...s.soundOverrides, [eventId]: { ...s.soundOverrides[eventId], ...values } } }));
+      replan();
     },
 
     addFiles: (files) => {
@@ -276,6 +402,11 @@ export const useMixStore = create<State>((set, get) => {
             return decodeFile(file);
           },
           stretch: (channels, ratio, rate) => dsp!.stretch(channels, ratio, rate),
+          decodeSound: async (id) => {
+            const sound = get().sounds.find((s) => s.id === id);
+            if (!sound) throw new Error('It was removed from the library.');
+            return decodeFile(sound.file);
+          },
           onStage: (renderStage) => set({ renderStage }),
         });
         output.warnings.forEach((w) => toast.warning(w));

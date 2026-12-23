@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodeMp3FromWavNode } from './mp3node.mjs';
 import { synth } from '../tests/synth.ts';
+import { fx } from '../tests/soundfx.ts';
 import { encodeWav } from '../src/lib/export/wav.ts';
 
 export const dir = join(import.meta.dirname, 'fixtures');
@@ -24,4 +25,11 @@ let state = 7;
 const noise = Float32Array.from({ length: 44100 * 40 }, () => ((state = (state * 16807) % 2147483647) / 2147483647 - 0.5) * 0.3);
 writeFileSync(join(dir, 'noise.wav'), Buffer.from(encodeWav([noise, noise], 44100)));
 song('too-short.mp3', { bpm: 120, seconds: 12 });
+// Short sounds to be placed automatically.
+for (const kind of ['riser', 'impact', 'sweep', 'pad']) {
+  const data = fx(kind, 44100);
+  writeFileSync(join(dir, `fx-${kind}.wav`), Buffer.from(encodeWav([data, data], 44100)));
+}
+const loop = fx('loop', 44100, 100);
+writeFileSync(join(dir, 'fx-loop.wav'), Buffer.from(encodeWav([loop, loop], 44100)));
 writeFileSync(join(dir, 'corrupt.mp3'), Buffer.from('this is not audio'.repeat(500)));

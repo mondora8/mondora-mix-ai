@@ -10,7 +10,7 @@ const here = import.meta.dirname;
 const fixtures = join(here, 'fixtures');
 const output = join(here, 'output');
 mkdirSync(output, { recursive: true });
-if (!existsSync(join(fixtures, 'noise.wav'))) {
+if (!existsSync(join(fixtures, 'fx-loop.wav'))) {
   const made = spawnSync('node', ['--experimental-strip-types', join(here, 'fixtures.mjs')], { stdio: 'inherit' });
   assert.equal(made.status, 0, 'fixture generation failed');
 }
@@ -200,6 +200,67 @@ try {
   assert.ok((await planJson()).totalDurationSec <= 120);
   await page.getByText(/left out to stay within 2 minutes/).waitFor();
   step('JSON edit applied, stale render flagged, duration cap respected');
+
+  // 8. the user's own sounds: detected, placed, edited, rendered, remembered
+  await page.getByLabel('Max length (minutes)').fill('');
+  await page.getByLabel('Max length (minutes)').press('Enter');
+  await page.getByRole('button', { name: 'Render mix' }).click();
+  await page.getByText(/The plan has changed/).waitFor({ state: 'hidden', timeout: 180000 });
+  const saveWav = async (name) => {
+    await page.getByRole('combobox', { name: 'Output format' }).click();
+    await page.getByRole('option', { name: 'WAV (16-bit)' }).click();
+    const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download WAV' }).click()]);
+    await d.saveAs(join(output, name));
+    return readWav(join(output, name));
+  };
+  const dry = await saveWav('dry.wav');
+  const kinds = ['riser', 'impact', 'sweep', 'loop', 'pad'];
+  await page.getByTestId('sound-input').setInputFiles(kinds.map((k) => file(`fx-${k}.wav`)));
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=sound] button[role=combobox]').length === 5);
+  await page.getByTestId('sound-event').first().waitFor();
+  const placed = (await planJson()).sounds;
+  console.log('  placed:', placed.map((e) => `${e.type}@${e.startSec.toFixed(1)}`).join(' '));
+  assert.ok(placed.some((e) => e.type === 'riser') && placed.some((e) => e.type === 'impact'));
+  assert.ok(placed.some((e) => e.type === 'loop' && e.stretch === 'wsola'), 'expected a stretched loop');
+  assert.equal(await page.getByTestId('sound-marker').count(), placed.length);
+  await page.getByText(/The plan has changed/).waitFor();
+  await page.getByRole('button', { name: 'Render mix' }).click();
+  await page.getByText(/The plan has changed/).waitFor({ state: 'hidden', timeout: 180000 });
+  const wet = await saveWav('sounds.wav');
+  assert.equal(wet.left.length, dry.left.length);
+  for (const e of placed.filter((x) => x.type === 'impact' || x.type === 'riser')) {
+    const at = Math.round((e.type === 'riser' ? e.startSec + e.durationSec - 0.5 : e.startSec) * 44100);
+    let diff = 0;
+    for (let i = at; i < at + 22050; i++) diff += (wet.left[i] - dry.left[i]) ** 2;
+    assert.ok(Math.sqrt(diff / 22050) > 0.01, `${e.type} at ${e.startSec} is inaudible`);
+  }
+  assert.ok(stats(wet.left, 0, wet.left.length).peak <= 0.892, 'clipping with sounds');
+  step('sounds placed automatically and audible in the render, no clipping');
+
+  const marker = page.getByTestId('sound-marker').nth(1);
+  const startOf = async () => (await planJson()).sounds;
+  const id = (await startOf())[1].id;
+  const was = (await startOf()).find((e) => e.id === id).startSec;
+  await marker.focus();
+  await page.keyboard.press('ArrowRight');
+  const bar = 240 / (await planJson()).masterBpm;
+  assert.ok(Math.abs((await startOf()).find((e) => e.id === id).startSec - was - bar) < 1e-6);
+  await page.getByRole('button', { name: /^Mute / }).first().click();
+  assert.ok((await startOf()).some((e) => e.muted));
+  step('a sound can be moved by a bar and muted');
+
+  await page.screenshot({ path: join(output, 'sounds.png'), fullPage: true });
+
+  loaded = false;
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=sound]').length === 5);
+  await page.waitForTimeout(500);
+  loaded = true;
+  await page.getByRole('button', { name: 'Delete sound fx-pad.wav' }).click();
+  assert.equal(await page.getByTestId('sound').count(), 4);
+  step('sounds are still there after a reload, and can be deleted');
+  await upload('alpha-124-8A.mp3', 'bravo-126-9A.mp3');
+  await page.getByTestId('sound-event').first().waitFor();
 
   await page.setViewportSize({ width: 390, height: 844 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

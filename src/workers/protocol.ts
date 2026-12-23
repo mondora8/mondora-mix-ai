@@ -1,10 +1,12 @@
 import type { AnalysisStage } from '@/lib/dsp/analyze';
-import type { TrackAnalysis } from '@/lib/types';
+import type { SoundAnalysis, TrackAnalysis } from '@/lib/types';
 
-export type AnalysisRequest = { id: number; samples: Float32Array; sampleRate: number };
+/** `soundName` selects the short-sound analysis instead of the song analysis. */
+export type AnalysisRequest = { id: number; samples: Float32Array; sampleRate: number; soundName?: string };
 export type AnalysisReply =
   | { id: number; type: 'stage'; stage: AnalysisStage }
   | { id: number; type: 'done'; analysis: TrackAnalysis }
+  | { id: number; type: 'sound'; analysis: SoundAnalysis }
   | { id: number; type: 'error'; message: string };
 
 export type DspRequest =

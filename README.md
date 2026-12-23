@@ -31,7 +31,23 @@ The end-to-end run generates its own synthetic songs. It needs a Playwright Chro
 | Onsets, tempo, beat grid, key, energy (Web Worker) | `src/lib/dsp`, `src/workers` |
 | Section choice, ordering, mix plan | `src/lib/planner` |
 | Time-stretch, crossfades, bass swap, limiter | `src/lib/render` |
+| Sound classification, placement, storage | `src/lib/sounds` |
 | WAV / MP3 export | `src/lib/export` |
+
+## Your own sounds
+
+Add risers, impacts, sweeps, loops, pads or one-shots under **My sounds**. Each is classified from its file name, or from the audio if the name says nothing, and you can change the type. They are placed on the mix's bar grid:
+
+| Sound | Where it goes |
+| --- | --- |
+| Riser | ends where the next song takes over |
+| Impact | on that first beat |
+| Sweep | over transitions with a key or tempo clash |
+| Loop | under quieter songs, stretched to the mix tempo |
+| Pad | the opening |
+| One-shot | accents during a song |
+
+Pitched sounds are only used where their key fits. **Added sounds** in Settings sets how many are used. On the timeline each one can be moved, swapped, muted or turned down. Sounds are stored in the browser (IndexedDB), not on a server.
 
 ## Design decisions
 

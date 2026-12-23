@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select } from '@/components/ui/select';
-import type { OutputFormat, SectionBars } from '@/lib/types';
+import type { OutputFormat, SectionBars, SoundAmount } from '@/lib/types';
 import { useMixStore } from '@/store/useMixStore';
 
 const inputClass =
@@ -43,7 +43,7 @@ export function SettingsPanel() {
       <CardHeader>
         <CardTitle>Settings</CardTitle>
       </CardHeader>
-      <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1">
           <label htmlFor="bpm" className="text-xs font-medium">
             Master BPM
@@ -97,6 +97,23 @@ export function SettingsPanel() {
             Max length (minutes)
           </label>
           <OptionalNumber id="cap" value={settings.maxMinutes} min={1} max={180} placeholder="No limit" onCommit={(maxMinutes) => update({ maxMinutes })} />
+        </div>
+        <div className="space-y-1">
+          <label htmlFor="amount" className="text-xs font-medium">
+            Added sounds
+          </label>
+          <Select
+            id="amount"
+            label="Added sounds"
+            value={settings.soundAmount}
+            onValueChange={(v) => update({ soundAmount: v as SoundAmount })}
+            options={[
+              { value: 'off', label: 'Off' },
+              { value: 'subtle', label: 'Subtle' },
+              { value: 'medium', label: 'Medium' },
+              { value: 'busy', label: 'Busy' },
+            ]}
+          />
         </div>
       </CardContent>
     </Card>

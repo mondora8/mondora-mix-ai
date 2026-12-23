@@ -11,7 +11,7 @@ import { wsola } from '@/lib/render/wsola';
 import type { MixSettings, PlannerTrack, TrackAnalysis } from '@/lib/types';
 import { synth } from './synth';
 
-const settings: MixSettings = { masterBpm: null, crossfadeBeats: 8, sectionBars: 32, format: 'wav', maxMinutes: null };
+const settings: MixSettings = { masterBpm: null, crossfadeBeats: 8, sectionBars: 32, format: 'wav', maxMinutes: null, soundAmount: 'medium' };
 
 function track(id: string, bpm: number, camelot = '8A', seconds = 300): PlannerTrack {
   const period = 60 / bpm;

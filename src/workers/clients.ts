@@ -1,5 +1,5 @@
 import type { AnalysisStage } from '@/lib/dsp/analyze';
-import type { TrackAnalysis } from '@/lib/types';
+import type { SoundAnalysis, TrackAnalysis } from '@/lib/types';
 import type { AnalysisReply, DspReply, DspRequest } from './protocol';
 
 let nextId = 1;
@@ -7,8 +7,9 @@ let nextId = 1;
 interface Job {
   samples: Float32Array;
   sampleRate: number;
+  soundName?: string;
   onStage: (stage: AnalysisStage) => void;
-  resolve: (a: TrackAnalysis) => void;
+  resolve: (a: TrackAnalysis | SoundAnalysis) => void;
   reject: (e: Error) => void;
 }
 
@@ -29,7 +30,15 @@ export class AnalysisPool {
 
   analyze(samples: Float32Array, sampleRate: number, onStage: (s: AnalysisStage) => void): Promise<TrackAnalysis> {
     return new Promise((resolve, reject) => {
-      this.queue.push({ samples, sampleRate, onStage, resolve, reject });
+      this.queue.push({ samples, sampleRate, onStage, resolve: (a) => resolve(a as TrackAnalysis), reject });
+      this.pump();
+    });
+  }
+
+  analyzeSound(samples: Float32Array, sampleRate: number, soundName: string): Promise<SoundAnalysis> {
+    return new Promise((resolve, reject) => {
+      const done = (a: TrackAnalysis | SoundAnalysis) => resolve(a as SoundAnalysis);
+      this.queue.push({ samples, sampleRate, soundName, onStage: () => {}, resolve: done, reject });
       this.pump();
     });
   }
@@ -47,7 +56,7 @@ export class AnalysisPool {
         const message = event.data;
         if (message.id !== id) return;
         if (message.type === 'stage') return job.onStage(message.stage);
-        if (message.type === 'done') job.resolve(message.analysis);
+        if (message.type === 'done' || message.type === 'sound') job.resolve(message.analysis);
         else job.reject(new Error(message.message));
         release(worker);
       };
@@ -57,7 +66,8 @@ export class AnalysisPool {
         job.reject(new Error(event.message || 'Analysis worker crashed (possibly out of memory)'));
         release(createAnalysisWorker());
       };
-      worker.postMessage({ id, samples: job.samples, sampleRate: job.sampleRate }, [job.samples.buffer]);
+      const { samples, sampleRate, soundName } = job;
+      worker.postMessage({ id, samples, sampleRate, soundName }, [samples.buffer]);
     }
   }
 }
