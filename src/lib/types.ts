@@ -51,7 +51,17 @@ export interface MixSettings {
 }
 
 export type SoundAmount = 'off' | 'subtle' | 'medium' | 'busy';
-export type SoundType = 'riser' | 'impact' | 'sweep' | 'loop' | 'pad' | 'shot';
+export type SoundType =
+  | 'riser'
+  | 'impact'
+  | 'sweep'
+  | 'loop'
+  | 'pad'
+  | 'shot'
+  | 'horn'
+  | 'siren'
+  | 'scratch'
+  | 'intro';
 
 export interface SoundAnalysis {
   durationSec: number;

@@ -15,6 +15,10 @@ export const TYPE_LABELS: Record<SoundType, string> = {
   loop: 'Loop',
   pad: 'Pad',
   shot: 'One-shot',
+  horn: 'Horn',
+  siren: 'Siren',
+  scratch: 'Scratch',
+  intro: 'Intro',
 };
 
 export function SoundLibrary() {
@@ -34,9 +38,9 @@ export function SoundLibrary() {
     >
       <CardHeader>
         <div>
-          <CardTitle>My sounds ({sounds.length})</CardTitle>
+          <CardTitle>Sounds ({sounds.length})</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Risers, impacts, sweeps, loops, pads, shouts. They are placed for you and saved in this browser only.
+            Built-in sounds are ready to use. Sounds you add are saved in this browser only.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => input.current?.click()}>
@@ -57,9 +61,9 @@ export function SoundLibrary() {
       </CardHeader>
       {sounds.length > 0 && (
         <CardContent>
-          <ul className="grid gap-2 md:grid-cols-2" aria-label="My sounds">
+          <ul className="grid max-h-72 gap-2 overflow-y-auto md:grid-cols-2" aria-label="Sounds">
             {sounds.map((s) => (
-              <li key={s.id} data-testid="sound" className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2 text-xs">
+              <li key={s.id} data-testid="sound" data-builtin={s.builtin || undefined} className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2 text-xs">
                 <Music2 className="size-4 shrink-0 text-primary" aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className="truncate" title={s.name}>

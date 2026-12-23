@@ -7,6 +7,7 @@ import type { AnalysisStage } from '@/lib/dsp/analyze';
 import { areNearDuplicates } from '@/lib/dsp/key';
 import { buildPlan, transitionKey } from '@/lib/planner/plan';
 import { renderMix } from '@/lib/render/render';
+import { BUILTIN_SOUNDS } from '@/lib/sounds/builtin';
 import { placeSounds } from '@/lib/sounds/place';
 import { deleteSound, loadSounds, saveSound } from '@/lib/sounds/storage';
 import type {
@@ -36,6 +37,8 @@ export interface Sound {
   analysis: SoundAnalysis | null;
   typeOverride: SoundType | null;
   volumeDb: number;
+  /** Ships with the app; never written to browser storage. */
+  builtin?: boolean;
 }
 
 export interface Track {
@@ -125,7 +128,7 @@ export const useMixStore = create<State>((set, get) => {
 
   const persist = (id: string) => {
     const s = get().sounds.find((x) => x.id === id);
-    if (!s?.analysis) return;
+    if (!s?.analysis || s.builtin) return;
     const { name, file, analysis, typeOverride, volumeDb } = s;
     void saveSound({ id, name, blob: file, analysis, typeOverride, volumeDb }).catch(() =>
       toast.warning(`“${name}” could not be saved in this browser`, { description: 'It works until you close the page.' }),
@@ -140,14 +143,37 @@ export const useMixStore = create<State>((set, get) => {
       const stored = await loadSounds();
       set((s) => ({
         sounds: [
-          ...stored.map(({ blob, ...rest }) => ({ ...rest, file: blob })),
           ...s.sounds.filter((x) => !stored.some((y) => y.id === x.id)),
+          ...stored.map(({ blob, ...rest }) => ({ ...rest, file: blob })),
         ],
       }));
       replan();
     } catch {
       // Private browsing can block local storage; sounds then last for this visit only.
     }
+  };
+
+  let builtinsRequested = false;
+  /** Fetched when the page loads, so nothing is requested later. */
+  const loadBuiltins = async () => {
+    if (builtinsRequested) return;
+    builtinsRequested = true;
+    const results = await Promise.all(
+      BUILTIN_SOUNDS.map(async ({ file, type }) => {
+        try {
+          const response = await fetch(`/sounds/${file}`);
+          if (!response.ok) return null;
+          const blob = await response.blob();
+          return { id: `builtin:${file}`, name: file, file: blob, analysis: null, typeOverride: type, volumeDb: 0, builtin: true };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const added: Sound[] = results.filter((s) => s !== null);
+    if (added.length < BUILTIN_SOUNDS.length) toast.warning('Some built-in sounds could not be loaded. Reload to try again.');
+    set((s) => ({ sounds: [...added, ...s.sounds] }));
+    for (const s of added) await processSound(s.id);
   };
 
   const processSound = async (id: string) => {
@@ -158,7 +184,7 @@ export const useMixStore = create<State>((set, get) => {
       toast.error(title, { description });
     };
     try {
-      const buffer = await decodeFile(sound.file);
+      const buffer = await decodeFile(sound.file, sound.builtin);
       if (buffer.duration < 0.1 || buffer.duration > MAX_SOUND_SECONDS) {
         return reject(`“${sound.name}” was skipped`, `Sounds must be between 0.1 and ${MAX_SOUND_SECONDS} seconds long.`);
       }
@@ -257,6 +283,7 @@ export const useMixStore = create<State>((set, get) => {
       pool ??= new AnalysisPool();
       dsp ??= new DspClient();
       void restore();
+      void loadBuiltins();
     },
 
     addSounds: (files) => {
@@ -269,7 +296,7 @@ export const useMixStore = create<State>((set, get) => {
           toast.error(`“${file.name}” is too large`, { description: 'The limit is 50 MB per sound.' });
         } else if (get().sounds.some((s) => s.name === file.name && s.file.size === file.size)) {
           toast.info(`“${file.name}” is already in your sounds.`);
-        } else if (get().sounds.length + added.length >= MAX_SOUNDS) {
+        } else if (get().sounds.filter((s) => !s.builtin).length + added.length >= MAX_SOUNDS) {
           toast.error(`“${file.name}” was skipped`, { description: `The library holds at most ${MAX_SOUNDS} sounds.` });
         } else {
           added.push({ id: crypto.randomUUID(), name: file.name, file, analysis: null, typeOverride: null, volumeDb: 0 });

@@ -2,7 +2,9 @@ import { isCompatible } from '../planner/camelot';
 import type { MixPlan, PlanTransition, PlannerSound, SoundAmount, SoundEvent, SoundOverride, SoundType } from '../types';
 
 /** Loudness each kind of sound is brought to, dBFS RMS. Songs sit at -14. */
-const LEVEL_DB: Record<SoundType, number> = { riser: -19, impact: -15, sweep: -21, loop: -21, pad: -25, shot: -18 };
+const LEVEL_DB: Record<SoundType, number> = { riser: -19, impact: -15, sweep: -21, loop: -21, pad: -25, shot: -18, horn: -18, siren: -20, scratch: -18, intro: -16 };
+/** DJ effects are used over any key. */
+const ANY_KEY = new Set<SoundType>(['horn', 'siren', 'scratch', 'intro']);
 const MAX_STRETCH = 0.35;
 const LOW_ENERGY: Record<SoundAmount, number> = { off: 0, subtle: 0, medium: 0.85, busy: 1.01 };
 
@@ -46,17 +48,17 @@ export function placeSounds(
   };
 
   const fits = (s: PlannerSound, p: Placement) =>
-    p.types.includes(s.type) && (!s.analysis.camelot || p.keys.every((k) => isCompatible(s.analysis.camelot!, k)));
+    p.types.includes(s.type) && (ANY_KEY.has(s.type) || !s.analysis.camelot || p.keys.every((k) => isCompatible(s.analysis.camelot!, k)));
 
   const place = (p: Placement) => {
     const override = overrides[p.id] ?? {};
     const forced = sounds.find((s) => s.id === override.soundId);
-    // Preferred type first, then whichever has been used least.
+    // Whichever has been used least, so the whole library gets heard; type order breaks ties.
     const ranked = forced
       ? [forced]
       : sounds
           .filter((s) => fits(s, p))
-          .sort((a, b) => p.types.indexOf(a.type) - p.types.indexOf(b.type) || spoken(a) - spoken(b));
+          .sort((a, b) => spoken(a) - spoken(b) || p.types.indexOf(a.type) - p.types.indexOf(b.type));
     for (const sound of ranked) {
       const at = p.at(sound);
       if (!at) continue;
@@ -132,26 +134,31 @@ export function placeSounds(
     const rough = !t.compatible || t.tempoGap > 0.08;
     const riser: Placement = {
       id: `${key}:riser`,
-      types: ['riser'],
+      types: ['riser', 'siren'],
       keys: [from.camelot, to.camelot],
       reason: `Builds into ${to.name}`,
       at: (s) => {
         const a = s.analysis;
         const full = a.endSec - a.startSec;
+        if (s.type === 'siren') {
+          // A siren is recognised by its start, so play it from the top and cut it at the drop.
+          const length = Math.min(full, 4 * bar, drop);
+          return { startSec: drop - length, durationSec: length, fadeOutSec: 0.1 };
+        }
         const length = Math.min(full, 8 * bar, drop);
         return { startSec: drop - length, durationSec: length, offsetSec: a.endSec - length, fadeInSec: length < full ? bar / 2 : 0.005 };
       },
     };
     const impact: Placement = {
       id: `${key}:impact`,
-      types: ['impact'],
+      types: ['impact', 'horn'],
       keys: [to.camelot],
       reason: `Marks the first beat of ${to.name}`,
       at: (s) => {
         const a = s.analysis;
         // Put the hit itself, not the start of the file, on the downbeat.
         const lead = Math.min(Math.max(0, a.peakSec - a.startSec), 0.1);
-        return { startSec: drop - lead, durationSec: a.endSec - a.startSec };
+        return { startSec: drop - lead, durationSec: Math.min(a.endSec - a.startSec, 4 * bar), fadeOutSec: 0.3 };
       },
     };
     const sweep: Placement = {
@@ -162,14 +169,29 @@ export function placeSounds(
       at: (s) => ({ startSec: drop, durationSec: Math.min(s.analysis.endSec - s.analysis.startSec, 8 * bar) }),
     };
 
+    const scratch: Placement = {
+      id: `${key}:scratch`,
+      types: ['scratch'],
+      keys: [],
+      reason: `Scratch into ${to.name}`,
+      // Ends on the drop.
+      at: (s) => {
+        const a = s.analysis;
+        const length = Math.min(a.endSec - a.startSec, bar);
+        return { startSec: drop - length, durationSec: length };
+      },
+    };
+
     if (amount === 'subtle') {
       // One effect per transition.
       const before = events.length;
       place(rough ? sweep : riser);
       if (events.length === before) place(rough ? riser : impact);
+      if (events.length === before) place(scratch);
     } else {
       place(riser);
       place(impact);
+      if (amount === 'busy' || i % 2 === 0) place(scratch);
       if (rough || amount === 'busy') place(sweep);
     }
   });
@@ -177,6 +199,15 @@ export function placeSounds(
   if (amount !== 'subtle') {
     plan.tracks.forEach((track, i) => {
       // The stretch where this song plays on its own, on the bar grid.
+      if (i === 0) {
+        place({
+          id: `${track.trackId}:intro`,
+          types: ['intro'],
+          keys: [],
+          reason: 'Opens the mix',
+          at: (s) => ({ startSec: 0, durationSec: s.analysis.endSec - s.analysis.startSec, fadeOutSec: 0.5 }),
+        });
+      }
       const from = i ? plan.transitions[i - 1].startSec + plan.transitions[i - 1].durationSec : 0;
       const to = i < plan.transitions.length ? plan.transitions[i].startSec : total;
       const bars = Math.floor((to - from) / bar + 1e-6);

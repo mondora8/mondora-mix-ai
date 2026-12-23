@@ -45,6 +45,22 @@ describe('sound analysis', () => {
   });
 });
 
+describe('DJ sounds', () => {
+  const dj = (type: PlannerSound['type'], id: string): PlannerSound => ({ ...sound('impact', id), type });
+  const set = [dj('intro', 'i'), dj('siren', 's1'), dj('siren', 's2'), dj('horn', 'h'), dj('scratch', 'sc')];
+
+  it('opens with the intro, rotates sirens and hits horns on the drop', () => {
+    const p = plan();
+    const events = placeSounds(p, set, 'medium');
+    expect(events.find((e) => e.type === 'intro')!.startSec).toBe(0);
+    expect(new Set(events.filter((e) => e.type === 'siren').map((e) => e.soundId)).size).toBe(2);
+    for (const e of events.filter((x) => x.type === 'horn')) {
+      expect(p.transitions.some((t) => Math.abs(dropPoint(t) - e.startSec) < 0.11)).toBe(true);
+    }
+    expect(events.some((e) => e.type === 'scratch')).toBe(true);
+  });
+});
+
 describe('sound placement', () => {
   const all = KINDS.map((k) => sound(k));
   const run = (amount: SoundAmount, sounds = all) => placeSounds(plan(), sounds, amount);

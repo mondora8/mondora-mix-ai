@@ -34,12 +34,20 @@ try {
   await page.waitForTimeout(1000);
   loaded = true;
 
+  await page.waitForFunction(() => document.querySelectorAll('[data-builtin] [role=combobox]').length === 14, null, { timeout: 60000 });
+  console.log('✓ 14 built-in sounds load with the page');
+  const setAmount = async (name) => {
+    await page.getByRole('combobox', { name: 'Added sounds' }).click();
+    await page.getByRole('option', { name }).click();
+  };
+
   const upload = (...names) => page.getByTestId('file-input').setInputFiles(names.map(file));
   const step = (text) => console.log(`✓ ${text}`);
 
   // 1. single track: trim + normalise only
   await upload('alpha-124-8A.mp3');
   await page.getByTestId('camelot').waitFor();
+  await setAmount('Off');
   assert.match(await page.getByTestId('plan-summary').innerText(), /Single track/);
   await page.getByRole('button', { name: 'Render track' }).click();
   await page.getByTestId('result').waitFor({ timeout: 120000 });
@@ -214,6 +222,18 @@ try {
     return readWav(join(output, name));
   };
   const dry = await saveWav('dry.wav');
+  await setAmount('Medium');
+  const builtin = (await planJson()).sounds;
+  console.log('  built-ins placed:', builtin.map((e) => `${e.name}@${e.startSec.toFixed(0)}`).join(' '));
+  for (const type of ['intro', 'siren', 'horn', 'scratch']) assert.ok(builtin.some((e) => e.type === type), `no ${type}`);
+  await page.getByRole('button', { name: 'Render mix' }).click();
+  await page.getByText(/The plan has changed/).waitFor({ state: 'hidden', timeout: 180000 });
+  const dj = await saveWav('builtin.wav');
+  assert.ok(stats(dj.left, 0, dj.left.length).peak <= 0.892, 'clipping with built-in sounds');
+  assert.ok(dj.left.some((v, i) => Math.abs(v - dry.left[i]) > 0.05), 'built-in sounds inaudible');
+  step('built-in sounds are placed and rendered without clipping');
+  // Take the built-ins out so the next steps measure the user's sounds alone.
+  while (await page.locator('[data-builtin]').count()) await page.locator('[data-builtin] button[aria-label^="Delete"]').first().click();
   const kinds = ['riser', 'impact', 'sweep', 'loop', 'pad'];
   await page.getByTestId('sound-input').setInputFiles(kinds.map((k) => file(`fx-${k}.wav`)));
   await page.waitForFunction(() => document.querySelectorAll('[data-testid=sound] button[role=combobox]').length === 5);
@@ -253,11 +273,12 @@ try {
 
   loaded = false;
   await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid=sound]').length === 5);
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=sound]:not([data-builtin]) [role=combobox]').length === 5);
+  await page.waitForFunction(() => document.querySelectorAll('[data-builtin] [role=combobox]').length === 14);
   await page.waitForTimeout(500);
   loaded = true;
   await page.getByRole('button', { name: 'Delete sound fx-pad.wav' }).click();
-  assert.equal(await page.getByTestId('sound').count(), 4);
+  assert.equal(await page.locator('[data-testid=sound]:not([data-builtin])').count(), 4);
   step('sounds are still there after a reload, and can be deleted');
   await upload('alpha-124-8A.mp3', 'bravo-126-9A.mp3');
   await page.getByTestId('sound-event').first().waitFor();

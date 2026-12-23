@@ -46,12 +46,14 @@ function context(): AudioContext {
   return shared;
 }
 
-export async function decodeFile(file: Blob): Promise<AudioBuffer> {
+/** `offline` avoids creating an AudioContext before the user has interacted with the page. */
+export async function decodeFile(file: Blob, offline = false): Promise<AudioBuffer> {
   const data = await file.arrayBuffer();
   return new Promise((resolve, reject) => {
     const fail = (e?: unknown) => reject(e instanceof Error ? e : new Error('Unable to decode audio data'));
     // Callback form for older Safari, promise form for everyone else.
-    const promise = context().decodeAudioData(data, resolve, fail) as Promise<AudioBuffer> | undefined;
+    const ctx = offline ? createOffline(2, 1, SAMPLE_RATE) : context();
+    const promise = ctx.decodeAudioData(data, resolve, fail) as Promise<AudioBuffer> | undefined;
     promise?.then(resolve, fail);
   });
 }

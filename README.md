@@ -34,13 +34,18 @@ The end-to-end run generates its own synthetic songs. It needs a Playwright Chro
 | Sound classification, placement, storage | `src/lib/sounds` |
 | WAV / MP3 export | `src/lib/export` |
 
-## Your own sounds
+## Sounds
+
+The files in `public/sounds` ship with the app and are listed with their types in `src/lib/sounds/builtin.ts`. Make sure you have the right to distribute anything added there.
 
 Add risers, impacts, sweeps, loops, pads or one-shots under **My sounds**. Each is classified from its file name, or from the audio if the name says nothing, and you can change the type. They are placed on the mix's bar grid:
 
 | Sound | Where it goes |
 | --- | --- |
-| Riser | ends where the next song takes over |
+| Riser, siren | ends where the next song takes over |
+| Horn | on that first beat |
+| Scratch | the bar just before it |
+| Intro | opens the mix |
 | Impact | on that first beat |
 | Sweep | over transitions with a key or tempo clash |
 | Loop | under quieter songs, stretched to the mix tempo |

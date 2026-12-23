@@ -6,12 +6,16 @@ import { estimateTempo } from '../dsp/tempo';
 import type { SoundAnalysis, SoundType } from '../types';
 
 const KEYWORDS: [SoundType, RegExp][] = [
+  ['intro', /intro/],
+  ['scratch', /scratch/],
+  ['siren', /siren/],
+  ['horn', /horn/],
   ['riser', /riser|uplift|build.?up|buildup/],
   ['impact', /impact|boom|crash|slam|\bhit\b/],
   ['sweep', /sweep|down.?lift|downer|whoosh|transition/],
   ['loop', /loop|drum|perc|groove|beat|top/],
   ['pad', /pad|atmos|ambien|drone|texture/],
-  ['shot', /vox|vocal|voice|shout|chant|horn|siren|shot|stab/],
+  ['shot', /vox|vocal|voice|shout|chant|shot|stab/],
 ];
 
 export function typeFromName(name: string): SoundType | null {
